@@ -1,0 +1,65 @@
+import { db } from './db';
+import type { AppSettings, Concept, ReviewAttempt, ReviewState } from '../domain/types';
+
+export const BACKUP_APP_ID = 'aktivnaya-rech';
+export const BACKUP_VERSION = 1;
+
+export interface Backup {
+  app: typeof BACKUP_APP_ID;
+  schema_version: number;
+  exported_at: string;
+  concepts: Concept[];
+  review_states: ReviewState[];
+  attempts: ReviewAttempt[];
+  settings: AppSettings | null;
+}
+
+export async function exportAll(): Promise<Backup> {
+  return db.transaction('r', db.concepts, db.reviewStates, db.attempts, db.settings, async () => ({
+    app: BACKUP_APP_ID,
+    schema_version: BACKUP_VERSION,
+    exported_at: new Date().toISOString(),
+    concepts: await db.concepts.toArray(),
+    review_states: await db.reviewStates.toArray(),
+    attempts: await db.attempts.toArray(),
+    settings: (await db.settings.get('settings')) ?? null,
+  }));
+}
+
+/** Проверяет формат файла. Возвращает текст ошибки или null. */
+export function validateBackup(data: unknown): string | null {
+  if (!data || typeof data !== 'object') return 'Файл не похож на резервную копию: ожидался JSON-объект.';
+  const b = data as Partial<Backup>;
+  if (b.app !== BACKUP_APP_ID) return 'Это не резервная копия «Активной речи».';
+  if (typeof b.schema_version !== 'number' || b.schema_version > BACKUP_VERSION)
+    return 'Копия создана более новой версией приложения. Обновите приложение.';
+  for (const key of ['concepts', 'review_states', 'attempts'] as const) {
+    if (!Array.isArray(b[key])) return `В копии нет раздела «${key}».`;
+  }
+  const bad = b.concepts!.find((c) => typeof c?.id !== 'string' || typeof c?.term !== 'string');
+  if (bad) return 'В копии есть повреждённые карточки (нет id или термина).';
+  return null;
+}
+
+/** Полная замена данных на данные из копии — в одной транзакции. */
+export async function importReplace(b: Backup): Promise<void> {
+  await db.transaction('rw', db.concepts, db.reviewStates, db.attempts, db.settings, async () => {
+    await Promise.all([db.concepts.clear(), db.reviewStates.clear(), db.attempts.clear()]);
+    await db.concepts.bulkPut(b.concepts);
+    await db.reviewStates.bulkPut(b.review_states);
+    await db.attempts.bulkPut(b.attempts);
+    if (b.settings) await db.settings.put({ ...b.settings, id: 'settings' });
+  });
+}
+
+export function downloadJson(data: unknown, filename: string) {
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
