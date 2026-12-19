@@ -232,34 +232,3 @@ export async function savePracticeSession(session: PracticeSession): Promise<{ m
 }
 
 export const newId = uuid;
-
-/**
- * Пример для знакомства с приложением: одна разобранная карточка, которую можно
- * повторить прямо сейчас, и один черновик, чтобы попробовать разбор.
- */
-export async function addExample(): Promise<void> {
-  const s = await getSettings();
-  const day = todayOf(new Date(), s.day_boundary_hour);
-  const ready: Concept = {
-    ...emptyConcept('апофения', 'Пример: услышал в подкасте про теории заговора'),
-    source_definition:
-      'Склонность воспринимать значимые связи и закономерности в случайных или не связанных между собой данных.',
-    source_reference: 'https://ru.wikipedia.org/wiki/Апофения',
-    own_explanation: 'Когда мозг видит смысл и закономерность там, где на самом деле случайность.',
-    example: 'Три раза за день попалось число 7 — и кажется, что это «знак».',
-    contrast_concept: 'парейдолия',
-    contrast_note: 'Парейдолия — частный случай: увидеть образ (лицо в облаке, в розетке). Апофения шире — про любые мнимые связи.',
-    usage_patterns: 'Это уже апофения: ты ищешь систему в случайных совпадениях.\nСклонность к апофении.',
-    tags: ['пример'],
-    status: 'learning',
-  };
-  const draft: Concept = {
-    ...emptyConcept('эвристика доступности', 'Пример черновика: в книге Канемана «Думай медленно… решай быстро»'),
-    tags: ['пример'],
-  };
-  await db.transaction('rw', db.concepts, db.reviewStates, async () => {
-    await db.concepts.bulkAdd([ready, draft]);
-    // Срок — сегодня, чтобы повторение можно было попробовать сразу.
-    await db.reviewStates.put({ ...initialState(ready.id, day, s.interval_days), due_date: day });
-  });
-}

@@ -1,7 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../data/db';
-import { addExample, getQueue, getSettings } from '../data/repo';
-import { errorText, toast } from '../ui/toast';
+import { getQueue, getSettings } from '../data/repo';
 import { describeDue, formatDate, today as todayOf, daysBetween } from '../domain/dates';
 import { navigate } from '../ui/router';
 
@@ -66,28 +65,6 @@ export function Today() {
           </>
         )}
       </section>
-
-      {total === 0 && (
-        <section className="card practice-cta">
-          <div>
-            <p className="hero-title">Попробовать на примере</p>
-            <p className="muted">
-              Добавим разобранное понятие «апофения», которое можно повторить прямо сейчас, и черновик для разбора.
-              Потом их можно удалить.
-            </p>
-          </div>
-          <button
-            className="btn btn-primary"
-            onClick={() =>
-              addExample()
-                .then(() => toast('Пример добавлен — начните повторение'))
-                .catch((e) => toast(errorText(e), { kind: 'error' }))
-            }
-          >
-            Добавить пример
-          </button>
-        </section>
-      )}
 
       <section className="grid-2 home-tiles">
         <button className="card tile" onClick={() => navigate('/inbox')}>
