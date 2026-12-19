@@ -9,6 +9,7 @@ import { StatusBadge } from '../ui/common';
 import { navigate } from '../ui/router';
 import { errorText, toast } from '../ui/toast';
 import { AutoTextarea } from '../ui/AutoTextarea';
+import { DictionaryPanel } from '../ui/DictionaryPanel';
 
 const PROMPT_LABELS = { explain: 'объяснение', example: 'пример', contrast: 'отличие', use: 'употребление' } as const;
 
@@ -139,7 +140,17 @@ export function ConceptEditor({ id }: { id: string }) {
 
       <section className="card stack-sm section-source">
         <h2>Справка</h2>
-        <p className="muted small">Сюда можно копировать из словаря. При повторении это материал для сверки, а не ваш ответ.</p>
+        <p className="muted small">Значение из словаря. При повторении это материал для сверки, а не ваш ответ.</p>
+        <DictionaryPanel
+          term={draft.term}
+          hasDefinition={!!draft.source_definition.trim()}
+          onPick={(text, url) => {
+            // Справка заменяется целиком — источник должен соответствовать новому тексту.
+            setDraft({ ...draft, source_definition: text, source_reference: url });
+            setDirty(true);
+            toast('Значение добавлено в справку. Не забудьте сохранить.');
+          }}
+        />
         <Field label="Определение из источника" value={draft.source_definition} onChange={set('source_definition')} />
         <Field label="Источник — ссылка или название" value={draft.source_reference} onChange={set('source_reference')} single />
         {/^https?:\/\//.test(draft.source_reference.trim()) && (

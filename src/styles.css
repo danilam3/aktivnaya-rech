@@ -449,3 +449,28 @@ details[open] summary { margin-bottom: 8px; }
 
 /* Поля растут под текст (см. AutoTextarea) */
 textarea.auto-grow { resize: none; overflow: hidden; }
+
+/* ---------- Dictionary ---------- */
+.dict-btn { align-self: flex-start; }
+.dict-box { padding: 14px; border-radius: 12px; background: var(--surface-2); }
+.dict-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+.dict-head strong { font: 600 1.1rem var(--serif); }
+.dict-list { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 14px; }
+.dict-list li { padding-left: 2px; }
+.dict-list li > * + * { margin-top: 6px; }
+.dict-list li::marker { color: var(--muted); font-weight: 600; }
+.dict-picked { padding: 8px 10px; margin-left: -10px; border-radius: 10px; background: var(--accent-soft); }
+.dict-label, .dict-homonym {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 6px;
+  border-radius: 6px;
+  font-size: 0.78rem;
+  font-style: italic;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.dict-homonym { font-style: normal; font-weight: 700; }
+.dict-example { font-style: italic; color: var(--muted); font-size: 0.92rem; border-left: 2px solid var(--line); padding-left: 10px; }
+.chips-wrap { flex-wrap: wrap; overflow: visible; }
