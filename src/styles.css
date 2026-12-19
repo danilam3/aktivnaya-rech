@@ -446,3 +446,6 @@ details[open] summary { margin-bottom: 8px; }
 .segmented button.on { background: var(--accent); color: var(--accent-ink); box-shadow: none; }
 .segmented-wide button { white-space: normal; }
 .kv dd.kv-sub { font-size: 1.05rem; color: var(--muted); }
+
+/* Поля растут под текст (см. AutoTextarea) */
+textarea.auto-grow { resize: none; overflow: hidden; }

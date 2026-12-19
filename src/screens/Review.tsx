@@ -6,6 +6,7 @@ import { previewIntervals } from '../domain/scheduler';
 import { RATING_LABELS, type AppSettings, type PromptType, type Rating } from '../domain/types';
 import { navigate } from '../ui/router';
 import { errorText, toast } from '../ui/toast';
+import { AutoTextarea } from '../ui/AutoTextarea';
 
 interface SessionItem extends QueueItem {
   prompt: PromptType;
@@ -127,7 +128,7 @@ export function Review() {
         <p className="prompt-text">{PROMPT_TEXT[item.prompt](c.term)}</p>
         {!revealed && (
           <>
-            <textarea
+            <AutoTextarea
               rows={3}
               value={answer}
               onChange={(e) => setAnswer(e.target.value)}

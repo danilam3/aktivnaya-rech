@@ -8,6 +8,7 @@ import { RATING_LABELS, type Concept } from '../domain/types';
 import { StatusBadge } from '../ui/common';
 import { navigate } from '../ui/router';
 import { errorText, toast } from '../ui/toast';
+import { AutoTextarea } from '../ui/AutoTextarea';
 
 const PROMPT_LABELS = { explain: 'объяснение', example: 'пример', contrast: 'отличие', use: 'употребление' } as const;
 
@@ -257,7 +258,7 @@ function Field(props: {
       {props.single ? (
         <input value={props.value} onChange={props.onChange} autoFocus={props.autoFocus} />
       ) : (
-        <textarea value={props.value} onChange={props.onChange} rows={props.rows ?? 2} />
+        <AutoTextarea value={props.value} onChange={props.onChange} rows={props.rows ?? 2} />
       )}
     </label>
   );

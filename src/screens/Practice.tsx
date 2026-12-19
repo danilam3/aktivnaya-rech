@@ -9,6 +9,7 @@ import { PageHeader } from '../ui/common';
 import { ConceptMaterials, Rubric, Segmented, formatClock, useNow } from '../ui/practiceParts';
 import { navigate } from '../ui/router';
 import { errorText, toast } from '../ui/toast';
+import { AutoTextarea } from '../ui/AutoTextarea';
 
 const STORAGE_KEY = 'ar.practice.active';
 const PREP_SECONDS = 15;
@@ -249,7 +250,7 @@ function Setup({ onStart }: { onStart: (a: Active) => void }) {
         {topic === 'own' && (
           <label className="field">
             <span className="label">Тема или вопрос</span>
-            <textarea
+            <AutoTextarea
               rows={2}
               value={own}
               onChange={(e) => setOwn(e.target.value)}
@@ -457,7 +458,7 @@ function Session({
             {active.wordTarget ? ` / ${active.wordTarget}` : ''} слов
           </span>
         </div>
-        <textarea
+        <AutoTextarea
           className="writer"
           value={active.content}
           onChange={(e) => update({ content: e.target.value })}
@@ -517,7 +518,7 @@ function Session({
         <section className="card stack-sm">
           <label className="field">
             <span className="label">Исправленная версия</span>
-            <textarea rows={8} value={active.corrected} onChange={(e) => update({ corrected: e.target.value })} />
+            <AutoTextarea rows={8} value={active.corrected} onChange={(e) => update({ corrected: e.target.value })} />
           </label>
           <details>
             <summary>Исходный текст</summary>
@@ -533,7 +534,7 @@ function Session({
         <Rubric value={active.ratings} onChange={(ratings) => update({ ratings })} />
         <label className="field">
           <span className="label">Что получилось и что подтянуть (необязательно)</span>
-          <textarea rows={2} value={active.reflection} onChange={(e) => update({ reflection: e.target.value })} />
+          <AutoTextarea rows={2} value={active.reflection} onChange={(e) => update({ reflection: e.target.value })} />
         </label>
       </section>
 

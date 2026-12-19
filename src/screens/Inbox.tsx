@@ -6,6 +6,7 @@ import { parseImport } from '../domain/parseImport';
 import { EmptyState, PageHeader } from '../ui/common';
 import { navigate } from '../ui/router';
 import { errorText, toast } from '../ui/toast';
+import { AutoTextarea } from '../ui/AutoTextarea';
 
 export function Inbox() {
   const [text, setText] = useState('');
@@ -60,7 +61,7 @@ export function Inbox() {
         <label htmlFor="paste" className="label">
           Вставьте список из заметок
         </label>
-        <textarea
+        <AutoTextarea
           id="paste"
           rows={5}
           value={text}
