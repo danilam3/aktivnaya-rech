@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { getQueue, getSettings, recordReview, type QueueItem } from '../data/repo';
 import { describeDue, pluralDays, today as todayOf } from '../domain/dates';
 import { PROMPT_TEXT, pickPrompt } from '../domain/prompts';
@@ -37,9 +37,18 @@ export function Review() {
   }, []);
 
   const item = queue?.[0];
+  // Скорость извлечения: от показа вопроса до раскрытия материалов.
+  const shownAt = useRef(Date.now());
+  const responseSec = useRef<number | null>(null);
   useEffect(() => {
     window.scrollTo(0, 0);
+    shownAt.current = Date.now();
+    responseSec.current = null;
   }, [item]);
+  const reveal = useCallback(() => {
+    responseSec.current = Math.round((Date.now() - shownAt.current) / 100) / 10;
+    setRevealed(true);
+  }, []);
   const day = settings ? todayOf(new Date(), settings.day_boundary_hour) : '';
 
   const next = useCallback(() => {
@@ -53,7 +62,7 @@ export function Review() {
       if (!item || busy) return;
       setBusy(true);
       try {
-        const r = await recordReview(item.concept.id, rating, item.prompt, answer.trim());
+        const r = await recordReview(item.concept.id, rating, item.prompt, answer.trim(), item.retry ? null : responseSec.current);
         setDone((d) => [...d, { term: item.concept.term, rating, due: r.state.due_date }]);
         if (r.mastered) toast(`«${item.concept.term}» закреплено`);
         if (rating === 'again') {
@@ -78,7 +87,7 @@ export function Review() {
       if ((e.target as HTMLElement).tagName === 'TEXTAREA') return;
       if (!revealed && (e.key === ' ' || e.key === 'Enter')) {
         e.preventDefault();
-        setRevealed(true);
+        reveal();
       } else if (revealed && item?.retry && (e.key === ' ' || e.key === 'Enter')) {
         e.preventDefault();
         next();
@@ -88,7 +97,7 @@ export function Review() {
     };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
-  }, [revealed, item, rate, next]);
+  }, [revealed, item, rate, next, reveal]);
 
   if (!queue || !settings) return null;
 
@@ -125,7 +134,7 @@ export function Review() {
               placeholder="Можно ответить вслух или мысленно. Записать — по желанию."
               aria-label="Ваш ответ"
             />
-            <button className="btn btn-primary btn-lg" onClick={() => setRevealed(true)}>
+            <button className="btn btn-primary btn-lg" onClick={reveal}>
               Показать материалы для сверки
             </button>
             <p className="muted small hide-mobile">Пробел — показать, затем 1–4 — оценка</p>

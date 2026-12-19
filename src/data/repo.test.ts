@@ -67,3 +67,30 @@ describe('репозиторий', () => {
     expect(validateBackup({ foo: 1 })).toMatch(/не резервная копия/);
   });
 });
+
+describe('практика', () => {
+  it('слабое понятие из практики переносится на завтра', async () => {
+    const { savePracticeSession } = await import('./repo');
+    const id = await makeDueConcept();
+    await db.reviewStates.update(id, { due_date: addDays(today(), 10) });
+    const r = await savePracticeSession({
+      id: 's1', mode: 'written', started_at: new Date().toISOString(), completed_at: new Date().toISOString(),
+      concept_ids: [id], prompt: 't', preparation_seconds: 0, target_seconds: 300, actual_seconds: 280,
+      word_target: 150, word_count: 140, self_ratings: { coherence: 1, accuracy: 1, clarity: 2, usage: 1 },
+      reflection_note: '', content: 'текст', corrected_content: 'текст', weak_concept_ids: [id],
+    });
+    expect(r.movedEarlier).toBe(1);
+    expect((await db.reviewStates.get(id))!.due_date).toBe(addDays(today(), 1));
+  });
+
+  it('копия версии 1 без practice_sessions импортируется', async () => {
+    await makeDueConcept();
+    const b = JSON.parse(JSON.stringify(await exportAll()));
+    delete b.practice_sessions;
+    b.schema_version = 1;
+    expect(validateBackup(b)).toBeNull();
+    await importReplace(b);
+    expect(await db.practiceSessions.count()).toBe(0);
+    expect(await db.concepts.count()).toBe(1);
+  });
+});

@@ -1,12 +1,13 @@
 import { db } from './db';
 import { initialState, schedule } from '../domain/scheduler';
-import { today as todayOf } from '../domain/dates';
+import { addDays, today as todayOf } from '../domain/dates';
 import type { ParsedLine } from '../domain/parseImport';
 import {
   DEFAULT_SETTINGS,
   type AppSettings,
   type Concept,
   type ConceptStatus,
+  type PracticeSession,
   type PromptType,
   type Rating,
   type ReviewAttempt,
@@ -127,6 +128,7 @@ export async function recordReview(
   rating: Rating,
   promptType: PromptType,
   responseNote = '',
+  responseSeconds: number | null = null,
 ): Promise<{ state: ReviewState; mastered: boolean; intervalDays: number }> {
   const s = await getSettings();
   const day = todayOf(new Date(), s.day_boundary_hour);
@@ -145,6 +147,7 @@ export async function recordReview(
       rating,
       response_note: responseNote,
       next_due_date: result.state.due_date,
+      response_seconds: responseSeconds,
     });
     let status: ConceptStatus = concept.status;
     if (result.mastered) status = 'mastered';
@@ -201,3 +204,31 @@ export async function requestPersistentStorage(): Promise<boolean | null> {
   if (await navigator.storage.persisted()) return true;
   return navigator.storage.persist();
 }
+
+/** Активные понятия для практики (изучается/закреплено). */
+export async function activeConcepts(): Promise<Concept[]> {
+  return db.concepts.where('status').anyOf('learning', 'mastered').toArray();
+}
+
+/**
+ * Сохраняет устную/письменную сессию. Понятия с ошибками или пропусками
+ * переносятся на завтра, если их срок был позже, — чтобы вернуться к ним раньше.
+ */
+export async function savePracticeSession(session: PracticeSession): Promise<{ movedEarlier: number }> {
+  const s = await getSettings();
+  const tomorrow = addDays(todayOf(new Date(), s.day_boundary_hour), 1);
+  return db.transaction('rw', db.practiceSessions, db.reviewStates, async () => {
+    await db.practiceSessions.put(session);
+    let movedEarlier = 0;
+    for (const id of session.weak_concept_ids) {
+      const st = await db.reviewStates.get(id);
+      if (st && st.due_date > tomorrow) {
+        await db.reviewStates.put({ ...st, due_date: tomorrow });
+        movedEarlier++;
+      }
+    }
+    return { movedEarlier };
+  });
+}
+
+export const newId = uuid;

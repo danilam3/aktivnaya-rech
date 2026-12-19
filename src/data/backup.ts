@@ -1,8 +1,8 @@
 import { db } from './db';
-import type { AppSettings, Concept, ReviewAttempt, ReviewState } from '../domain/types';
+import type { AppSettings, Concept, PracticeSession, ReviewAttempt, ReviewState } from '../domain/types';
 
 export const BACKUP_APP_ID = 'aktivnaya-rech';
-export const BACKUP_VERSION = 1;
+export const BACKUP_VERSION = 2;
 
 export interface Backup {
   app: typeof BACKUP_APP_ID;
@@ -11,17 +11,20 @@ export interface Backup {
   concepts: Concept[];
   review_states: ReviewState[];
   attempts: ReviewAttempt[];
+  /** Появилось в версии 2; в копиях версии 1 отсутствует. */
+  practice_sessions?: PracticeSession[];
   settings: AppSettings | null;
 }
 
 export async function exportAll(): Promise<Backup> {
-  return db.transaction('r', db.concepts, db.reviewStates, db.attempts, db.settings, async () => ({
+  return db.transaction('r', [db.concepts, db.reviewStates, db.attempts, db.practiceSessions, db.settings], async () => ({
     app: BACKUP_APP_ID,
     schema_version: BACKUP_VERSION,
     exported_at: new Date().toISOString(),
     concepts: await db.concepts.toArray(),
     review_states: await db.reviewStates.toArray(),
     attempts: await db.attempts.toArray(),
+    practice_sessions: await db.practiceSessions.toArray(),
     settings: (await db.settings.get('settings')) ?? null,
   }));
 }
@@ -36,6 +39,7 @@ export function validateBackup(data: unknown): string | null {
   for (const key of ['concepts', 'review_states', 'attempts'] as const) {
     if (!Array.isArray(b[key])) return `В копии нет раздела «${key}».`;
   }
+  if (b.practice_sessions !== undefined && !Array.isArray(b.practice_sessions)) return 'Раздел practice_sessions повреждён.';
   const bad = b.concepts!.find((c) => typeof c?.id !== 'string' || typeof c?.term !== 'string');
   if (bad) return 'В копии есть повреждённые карточки (нет id или термина).';
   return null;
@@ -43,11 +47,12 @@ export function validateBackup(data: unknown): string | null {
 
 /** Полная замена данных на данные из копии — в одной транзакции. */
 export async function importReplace(b: Backup): Promise<void> {
-  await db.transaction('rw', db.concepts, db.reviewStates, db.attempts, db.settings, async () => {
-    await Promise.all([db.concepts.clear(), db.reviewStates.clear(), db.attempts.clear()]);
+  await db.transaction('rw', [db.concepts, db.reviewStates, db.attempts, db.practiceSessions, db.settings], async () => {
+    await Promise.all([db.concepts.clear(), db.reviewStates.clear(), db.attempts.clear(), db.practiceSessions.clear()]);
     await db.concepts.bulkPut(b.concepts);
     await db.reviewStates.bulkPut(b.review_states);
     await db.attempts.bulkPut(b.attempts);
+    await db.practiceSessions.bulkPut(b.practice_sessions ?? []);
     if (b.settings) await db.settings.put({ ...b.settings, id: 'settings' });
   });
 }

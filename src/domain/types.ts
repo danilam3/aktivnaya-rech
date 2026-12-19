@@ -44,6 +44,49 @@ export interface ReviewAttempt {
   rating: Rating;
   response_note: string;
   next_due_date: LocalDate;
+  /** Секунды от показа вопроса до «Показать материалы» — скорость извлечения. */
+  response_seconds?: number | null;
+}
+
+export type PracticeMode = 'oral' | 'written';
+
+/** Оценка 0–2 или null — «не оценивал». */
+export type Score = 0 | 1 | 2 | null;
+
+export interface PracticeRatings {
+  coherence: Score; // связность
+  accuracy: Score; // точность
+  clarity: Score; // ясность
+  usage: Score; // употребление слов
+}
+
+export const PRACTICE_RATING_LABELS: Record<keyof PracticeRatings, { title: string; hint: string }> = {
+  coherence: { title: 'Связность', hint: 'мысль шла по плану, без провалов' },
+  accuracy: { title: 'Точность', hint: 'смысл понятий передан верно' },
+  clarity: { title: 'Ясность', hint: 'понятно человеку без подготовки' },
+  usage: { title: 'Употребление слов', hint: 'нужные термины прозвучали естественно' },
+};
+
+export interface PracticeSession {
+  id: string;
+  mode: PracticeMode;
+  started_at: string;
+  completed_at: string;
+  concept_ids: string[];
+  /** Тема или вопрос, на который отвечал пользователь. */
+  prompt: string;
+  preparation_seconds: number;
+  target_seconds: number | null;
+  actual_seconds: number;
+  word_target: number | null;
+  word_count: number | null;
+  self_ratings: PracticeRatings;
+  reflection_note: string;
+  /** Текст письменной работы (для устной — пусто, аудио не храним). */
+  content: string;
+  corrected_content: string;
+  /** Понятия, в которых при сверке нашлись ошибки или пропуски. */
+  weak_concept_ids: string[];
 }
 
 export interface AppSettings {
@@ -64,7 +107,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   daily_review_limit: 30,
   day_boundary_hour: 4,
   last_export_at: null,
-  schema_version: 1,
+  schema_version: 2,
 };
 
 export const STATUS_LABELS: Record<ConceptStatus, string> = {

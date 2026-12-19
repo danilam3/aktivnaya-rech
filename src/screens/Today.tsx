@@ -31,6 +31,9 @@ export function Today() {
           <p className="eyebrow">{formatDate(day)}</p>
           <h1>Сегодня</h1>
         </div>
+        <button className="btn btn-sm btn-ghost hide-desktop" onClick={() => navigate('/settings')}>
+          Настройки
+        </button>
       </header>
 
       <section className="card hero">
@@ -75,6 +78,16 @@ export function Today() {
           <span className="tile-cta">
             {mastered > 0 ? `закреплено ${mastered}` : 'Все понятия →'}
           </span>
+        </button>
+      </section>
+
+      <section className="card practice-cta">
+        <div>
+          <p className="hero-title">Короткая практика</p>
+          <p className="muted">60 секунд вслух по случайному понятию — без заметок, по плану.</p>
+        </div>
+        <button className="btn btn-primary" onClick={() => navigate('/practice')}>
+          К практике
         </button>
       </section>
 

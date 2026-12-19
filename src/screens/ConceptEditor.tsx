@@ -43,6 +43,7 @@ export function ConceptEditor({ id }: { id: string }) {
       day: todayOf(new Date(), s.day_boundary_hour),
       state: await db.reviewStates.get(id),
       attempts: await db.attempts.where('concept_id').equals(id).reverse().sortBy('occurred_at'),
+      sessions: (await db.practiceSessions.orderBy('completed_at').reverse().toArray()).filter((s) => s.concept_ids.includes(id)),
     };
   }, [id]);
 
@@ -214,6 +215,23 @@ export function ConceptEditor({ id }: { id: string }) {
                     <span>{new Date(a.occurred_at).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })}</span>
                     <span className={`rating rating-${a.rating}`}>{RATING_LABELS[a.rating]}</span>
                     <span className="muted">{PROMPT_LABELS[a.prompt_type]}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+
+          {meta && meta.sessions.length > 0 && (
+            <>
+              <h2>Практика с этим понятием</h2>
+              <ul className="history">
+                {meta.sessions.map((s) => (
+                  <li key={s.id}>
+                    <span>{new Date(s.completed_at).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })}</span>
+                    <span>{s.mode === 'oral' ? 'устно' : 'письменно'}</span>
+                    <span className={s.weak_concept_ids.includes(id) ? 'warn' : 'muted'}>
+                      {s.weak_concept_ids.includes(id) ? 'были ошибки' : 'без ошибок'}
+                    </span>
                   </li>
                 ))}
               </ul>
