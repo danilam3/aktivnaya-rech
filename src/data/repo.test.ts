@@ -94,3 +94,14 @@ describe('практика', () => {
     expect(await db.concepts.count()).toBe(1);
   });
 });
+
+describe('пример', () => {
+  it('добавляет готовую карточку в очередь на сегодня и черновик', async () => {
+    const { addExample } = await import('./repo');
+    await addExample();
+    const q = await getQueue();
+    expect(q.items.map((i) => i.concept.term)).toEqual(['апофения']);
+    const drafts = await db.concepts.where('status').equals('draft').toArray();
+    expect(drafts.map((c) => c.term)).toEqual(['эвристика доступности']);
+  });
+});

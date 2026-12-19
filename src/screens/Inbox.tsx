@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useMemo, useState } from 'react';
 import { db } from '../data/db';
-import { addDrafts, deleteConcept, restoreConcept, setStatus } from '../data/repo';
+import { addDrafts, addExample, deleteConcept, restoreConcept, setStatus } from '../data/repo';
 import { parseImport } from '../domain/parseImport';
 import { EmptyState, PageHeader } from '../ui/common';
 import { navigate } from '../ui/router';
@@ -100,6 +100,15 @@ export function Inbox() {
         {drafts && drafts.length === 0 && (
           <EmptyState title="Входящие пусты">
             <p className="muted">Записывайте слова в заметки на телефоне и вставляйте их сюда.</p>
+            {allTerms?.length === 0 && (
+              <button
+                className="btn"
+                style={{ alignSelf: 'center', marginTop: 8 }}
+                onClick={() => addExample().then(() => toast('Пример добавлен'))}
+              >
+                Добавить пример
+              </button>
+            )}
           </EmptyState>
         )}
         <ul className="list">
