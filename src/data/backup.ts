@@ -1,8 +1,16 @@
 import { db } from './db';
-import type { AppSettings, Concept, PracticeSession, ReviewAttempt, ReviewState } from '../domain/types';
+import { upgradeSettings, upgradeStates } from './migrate';
+import {
+  DEFAULT_SETTINGS,
+  type AppSettings,
+  type Concept,
+  type PracticeSession,
+  type ReviewAttempt,
+  type ReviewState,
+} from '../domain/types';
 
 export const BACKUP_APP_ID = 'aktivnaya-rech';
-export const BACKUP_VERSION = 2;
+export const BACKUP_VERSION = 3;
 
 export interface Backup {
   app: typeof BACKUP_APP_ID;
@@ -47,13 +55,19 @@ export function validateBackup(data: unknown): string | null {
 
 /** Полная замена данных на данные из копии — в одной транзакции. */
 export async function importReplace(b: Backup): Promise<void> {
+  const settings = b.settings ? upgradeSettings(b.settings) : null;
+  // Копии версий 1–2 сделаны до FSRS: память восстанавливаем по истории ответов.
+  const states =
+    b.schema_version < 3
+      ? upgradeStates(b.review_states, b.attempts, (settings ?? DEFAULT_SETTINGS).day_boundary_hour)
+      : b.review_states;
   await db.transaction('rw', [db.concepts, db.reviewStates, db.attempts, db.practiceSessions, db.settings], async () => {
     await Promise.all([db.concepts.clear(), db.reviewStates.clear(), db.attempts.clear(), db.practiceSessions.clear()]);
     await db.concepts.bulkPut(b.concepts);
-    await db.reviewStates.bulkPut(b.review_states);
+    await db.reviewStates.bulkPut(states);
     await db.attempts.bulkPut(b.attempts);
     await db.practiceSessions.bulkPut(b.practice_sessions ?? []);
-    if (b.settings) await db.settings.put({ ...b.settings, id: 'settings' });
+    if (settings) await db.settings.put(settings);
   });
 }
 

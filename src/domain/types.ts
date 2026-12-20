@@ -25,8 +25,12 @@ export type Rating = 'again' | 'hard' | 'good' | 'easy';
 
 export interface ReviewState {
   concept_id: string;
-  /** Индекс шага в лестнице интервалов, интервал которого привёл к текущему сроку. */
-  stage_index: number;
+  /** FSRS: устойчивость памяти в днях; null — карточку ещё не повторяли. */
+  stability: number | null;
+  /** FSRS: трудность, 1–10; null — карточку ещё не повторяли. */
+  difficulty: number | null;
+  /** Учебный день последнего ответа (с учётом часа начала дня). */
+  last_review_day: LocalDate | null;
   due_date: LocalDate;
   last_reviewed_at: string | null;
   last_rating: Rating | null;
@@ -91,7 +95,8 @@ export interface PracticeSession {
 
 export interface AppSettings {
   id: 'settings';
-  interval_days: number[];
+  /** Целевая удерживаемость FSRS, 0–1: какую долю ответов вы хотите вспоминать в срок. */
+  target_retention: number;
   daily_new_limit: number;
   daily_review_limit: number;
   /** Час (0–23), с которого начинается новый учебный день. */
@@ -102,12 +107,12 @@ export interface AppSettings {
 
 export const DEFAULT_SETTINGS: AppSettings = {
   id: 'settings',
-  interval_days: [1, 3, 7, 14, 30],
+  target_retention: 0.9,
   daily_new_limit: 10,
   daily_review_limit: 30,
   day_boundary_hour: 4,
   last_export_at: null,
-  schema_version: 2,
+  schema_version: 3,
 };
 
 export const STATUS_LABELS: Record<ConceptStatus, string> = {

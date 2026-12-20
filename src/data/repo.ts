@@ -1,6 +1,7 @@
 import { db } from './db';
 import { initialState, schedule } from '../domain/scheduler';
 import { addDays, today as todayOf } from '../domain/dates';
+import { interleave } from '../domain/interleave';
 import type { ParsedLine } from '../domain/parseImport';
 import {
   DEFAULT_SETTINGS,
@@ -76,7 +77,7 @@ export async function activateConcept(c: Concept): Promise<ReviewState> {
   return db.transaction('rw', db.concepts, db.reviewStates, async () => {
     await saveConcept({ ...c, status: 'learning', archived_at: null });
     const existing = await db.reviewStates.get(c.id);
-    const state = existing ?? initialState(c.id, day, s.interval_days);
+    const state = existing ?? initialState(c.id, day);
     await db.reviewStates.put(state);
     return state;
   });
@@ -137,7 +138,7 @@ export async function recordReview(
     const concept = await db.concepts.get(conceptId);
     if (!prev || !concept) throw new Error('Карточка не найдена — возможно, её удалили.');
     const ts = nowIso();
-    const result = schedule(prev, rating, day, s.interval_days, ts);
+    const result = schedule(prev, rating, day, s.target_retention, ts);
     await db.reviewStates.put(result.state);
     await db.attempts.add({
       id: uuid(),
@@ -164,7 +165,7 @@ export interface QueueItem {
 }
 
 /**
- * Очередь на сегодня: сначала просроченные, затем сегодняшние.
+ * Очередь на сегодня: сначала просроченные, затем сегодняшние; внутри одного срока — вперемешку.
  * Лимиты считаются с учётом уже сделанного сегодня.
  */
 export async function getQueue(): Promise<{ items: QueueItem[]; totalDue: number; doneToday: number }> {
@@ -187,7 +188,7 @@ export async function getQueue(): Promise<{ items: QueueItem[]; totalDue: number
     const attemptCount = await db.attempts.where('concept_id').equals(concept.id).count();
     items.push({ concept, state, attemptCount });
   }
-  return { items, totalDue, doneToday };
+  return { items: interleave(items, Math.random), totalDue, doneToday };
 }
 
 async function countDoneToday(s: AppSettings): Promise<number> {

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { initialState, schedule, intervalForStage } from './scheduler';
+import { initialState, previewIntervals, recallProbability, schedule, upgradeState } from './scheduler';
+import type { Rating, ReviewState } from './types';
 import { addDays, today, describeDue, pluralDays } from './dates';
 
-const I = [1, 3, 7, 14, 30];
+const R = 0.9;
+const NOW = '2026-12-19T12:00:00.000Z';
 const D = '2026-12-19';
 
 describe('даты', () => {
@@ -25,57 +27,123 @@ describe('даты', () => {
 });
 
 describe('планировщик', () => {
-  it('новая карточка — первое повторение завтра', () => {
-    expect(initialState('c', D, I).due_date).toBe('2026-12-20');
-  });
-
-  it('серия «Вспомнил» идёт по лестнице 3 → 7 → 14 → 30 и закрепляет после 30', () => {
-    let s = initialState('c', D, I);
-    const got: number[] = [];
-    let mastered = false;
-    for (let i = 0; i < 5; i++) {
-      const r = schedule(s, 'good', D, I);
-      got.push(r.intervalDays);
-      mastered = r.mastered;
-      s = r.state;
+  /** Отвечает точно в срок и возвращает состояния и интервалы. */
+  const run = (ratings: Rating[], retention = R) => {
+    let state: ReviewState = initialState('c', D);
+    const intervals: number[] = [];
+    const mastered: boolean[] = [];
+    for (const r of ratings) {
+      const res = schedule(state, r, state.due_date, retention, NOW);
+      intervals.push(res.intervalDays);
+      mastered.push(res.mastered);
+      state = res.state;
     }
-    expect(got).toEqual([3, 7, 14, 30, 60]);
-    expect(mastered).toBe(true);
-    expect(s.successful_reviews).toBe(5);
+    return { state, intervals, mastered };
+  };
+
+  it('новая карточка — первое повторение завтра', () => {
+    const s = initialState('c', D);
+    expect(s.due_date).toBe('2026-12-20');
+    expect(s.stability).toBeNull();
   });
 
-  it('«Не вспомнил» сбрасывает на начало и считает срыв', () => {
-    const s = { ...initialState('c', D, I), stage_index: 3 };
-    const r = schedule(s, 'again', D, I);
-    expect(r.state.stage_index).toBe(0);
-    expect(r.state.due_date).toBe('2026-12-20');
+  it('серия «Вспомнил» растягивает интервалы, но не дольше года', () => {
+    const { intervals, state } = run(['good', 'good', 'good', 'good', 'good', 'good']);
+    for (let i = 1; i < 4; i++) expect(intervals[i]).toBeGreaterThan(intervals[i - 1]);
+    expect(Math.max(...intervals)).toBeLessThanOrEqual(365);
+    expect(state.successful_reviews).toBe(6);
+  });
+
+  it('любая оценка даёт минимум один день — внутри дня карточка не возвращается', () => {
+    for (const r of ['again', 'hard', 'good', 'easy'] as const) {
+      expect(schedule(initialState('c', D), r, D, R, NOW).intervalDays).toBeGreaterThanOrEqual(1);
+    }
+  });
+
+  it('чем легче вспомнил, тем позже следующий показ', () => {
+    const { state } = run(['good', 'good']);
+    const p = previewIntervals(state, state.due_date, R);
+    expect(p.again).toBeLessThan(p.hard);
+    expect(p.hard).toBeLessThan(p.good);
+    expect(p.good).toBeLessThan(p.easy);
+  });
+
+  it('превью на кнопках совпадает с назначенным сроком', () => {
+    const { state } = run(['good', 'hard']);
+    const p = previewIntervals(state, state.due_date, R);
+    for (const r of ['again', 'hard', 'good', 'easy'] as const) {
+      expect(schedule(state, r, state.due_date, R, NOW).intervalDays).toBe(p[r]);
+    }
+  });
+
+  it('«Не вспомнил» возвращает скоро, считает срыв и снижает устойчивость', () => {
+    const { state } = run(['good', 'good', 'good']);
+    const r = schedule(state, 'again', state.due_date, R, NOW);
+    expect(r.intervalDays).toBeLessThanOrEqual(7);
     expect(r.state.lapse_count).toBe(1);
+    expect(r.state.stability!).toBeLessThan(state.stability!);
     expect(r.mastered).toBe(false);
   });
 
-  it('«С трудом» — завтра и на шаг назад, интервал не растёт', () => {
-    const s = { ...initialState('c', D, I), stage_index: 2 };
-    const r = schedule(s, 'hard', D, I);
-    expect(r.intervalDays).toBe(1);
-    expect(r.state.stage_index).toBe(1);
-  });
-
-  it('«Легко» прыгает на 2 шага, но не перескакивает 30-дневную проверку', () => {
-    const s0 = initialState('c', D, I);
-    expect(schedule(s0, 'easy', D, I).intervalDays).toBe(7);
-    const s3 = { ...s0, stage_index: 3 };
-    const r = schedule(s3, 'easy', D, I);
-    expect(r.intervalDays).toBe(30);
-    expect(r.mastered).toBe(false);
+  it('«Закреплено» — только успех после перерыва от 30 дней', () => {
+    const base: ReviewState = { ...initialState('c', D), stability: 40, difficulty: 5, last_review_day: addDays(D, -30) };
+    expect(schedule(base, 'good', D, R, NOW).mastered).toBe(true);
+    expect(schedule(base, 'hard', D, R, NOW).mastered).toBe(false);
+    expect(schedule({ ...base, last_review_day: addDays(D, -29) }, 'good', D, R, NOW).mastered).toBe(false);
+    expect(run(['easy']).mastered).toEqual([false]);
   });
 
   it('просроченная карточка считается от фактической даты ответа', () => {
-    const s = { ...initialState('c', '2026-12-01', I) }; // срок был 2 декабря
-    expect(schedule(s, 'good', D, I).state.due_date).toBe('2026-12-22');
+    const r = schedule(initialState('c', '2026-12-01'), 'good', D, R, NOW);
+    expect(r.state.due_date).toBe(addDays(D, r.intervalDays));
+    expect(r.state.last_review_day).toBe(D);
   });
 
-  it('после лестницы интервалы удваиваются', () => {
-    expect(intervalForStage(5, I)).toBe(60);
-    expect(intervalForStage(6, I)).toBe(120);
+  it('выше целевая удерживаемость — чаще повторения', () => {
+    expect(run(['good', 'good'], 0.95).intervals[1]).toBeLessThan(run(['good', 'good'], 0.8).intervals[1]);
+  });
+
+  it('переведённые назад часы не ломают расчёт', () => {
+    const { state } = run(['good', 'good']);
+    const r = schedule(state, 'good', addDays(state.last_review_day!, -5), R, NOW);
+    expect(Number.isFinite(r.state.stability!)).toBe(true);
+    expect(r.state.last_review_day).toBe(state.last_review_day);
+  });
+
+  it('вероятность вспомнить: 100% в день ответа, около 90% в срок, для новой — неизвестна', () => {
+    expect(recallProbability(initialState('c', D), D)).toBeNull();
+    const { state } = run(['good', 'good']);
+    expect(recallProbability(state, state.last_review_day!)).toBeCloseTo(1);
+    expect(recallProbability(state, state.due_date)).toBeCloseTo(0.9, 1);
+  });
+});
+
+describe('перевод старых карточек на FSRS', () => {
+  const old = {
+    concept_id: 'c', stage_index: 2, due_date: '2026-12-25', last_reviewed_at: '2026-12-18T12:00:00.000Z',
+    last_rating: 'good' as const, successful_reviews: 2, lapse_count: 1,
+  };
+  const at = (day: string, rating: Rating) => ({ occurred_at: new Date(`${day}T12:00:00`).toISOString(), rating });
+
+  it('переигрывает историю по порядку, срок и счётчики сохраняет', () => {
+    const up = upgradeState(old, [at('2026-12-18', 'good'), at('2026-12-15', 'good')], 4);
+    let s = initialState('c', '2026-12-14');
+    s = schedule(s, 'good', '2026-12-15', R, NOW).state;
+    s = schedule(s, 'good', '2026-12-18', R, NOW).state;
+    expect(up.stability).toBeCloseTo(s.stability!);
+    expect(up.difficulty).toBeCloseTo(s.difficulty!);
+    expect(up.last_review_day).toBe('2026-12-18');
+    expect(up).toMatchObject({ due_date: '2026-12-25', successful_reviews: 2, lapse_count: 1 });
+    expect(up).not.toHaveProperty('stage_index');
+  });
+
+  it('карточка без ответов остаётся новой', () => {
+    const up = upgradeState({ ...old, last_reviewed_at: null, last_rating: null }, [], 4);
+    expect(up.stability).toBeNull();
+    expect(up.last_review_day).toBeNull();
+  });
+
+  it('если история потеряна, берётся последняя оценка', () => {
+    expect(upgradeState(old, [], 4).stability).toBeGreaterThan(0);
   });
 });

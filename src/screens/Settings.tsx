@@ -12,7 +12,7 @@ export function Settings() {
   const [persisted, setPersisted] = useState<boolean | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const [intervals, setIntervals] = useState('');
+  const [retention, setRetention] = useState(90);
   const [newLimit, setNewLimit] = useState(10);
   const [reviewLimit, setReviewLimit] = useState(30);
   const [boundary, setBoundary] = useState(4);
@@ -23,7 +23,7 @@ export function Settings() {
 
   useEffect(() => {
     if (!settings) return;
-    setIntervals(settings.interval_days.join(', '));
+    setRetention(Math.round(settings.target_retention * 100));
     setNewLimit(settings.daily_new_limit);
     setReviewLimit(settings.daily_review_limit);
     setBoundary(settings.day_boundary_hour);
@@ -64,15 +64,11 @@ export function Settings() {
   }
 
   async function saveSchedule() {
-    const list = intervals.split(/[,\s]+/).map(Number).filter((n) => Number.isFinite(n) && n > 0);
-    const sorted = list.every((n, i) => i === 0 || n > list[i - 1]);
-    if (list.length < 2 || !sorted) {
-      return toast('Интервалы: минимум два числа дней по возрастанию, например 1, 3, 7, 14, 30.', { kind: 'error' });
-    }
+    if (!(retention >= 70 && retention <= 97)) return toast('Сколько помнить — от 70 до 97%.', { kind: 'error' });
     if (boundary < 0 || boundary > 23) return toast('Час начала дня — от 0 до 23.', { kind: 'error' });
     try {
       await saveSettings({
-        interval_days: list.map(Math.round),
+        target_retention: Math.round(retention) / 100,
         daily_new_limit: Math.max(1, Math.round(newLimit)),
         daily_review_limit: Math.max(1, Math.round(reviewLimit)),
         day_boundary_hour: Math.round(boundary),
@@ -117,10 +113,11 @@ export function Settings() {
       <section className="card stack-sm">
         <h2>Повторения</h2>
         <label className="field">
-          <span className="label">Интервалы, дней</span>
-          <input value={intervals} onChange={(e) => setIntervals(e.target.value)} inputMode="numeric" />
+          <span className="label">Сколько помнить, %</span>
+          <input type="number" min={70} max={97} value={retention} onChange={(e) => setRetention(Number(e.target.value))} />
           <span className="muted small">
-            После успешной проверки на последнем интервале понятие считается закреплённым, дальше интервал удваивается.
+            Срок подбирается под каждое понятие: оно вернётся, когда шанс вспомнить упадёт до этого числа. Больше процент —
+            чаще повторения. Обычно хватает 90. Новое число действует со следующих ответов.
           </span>
         </label>
         <div className="grid-3">

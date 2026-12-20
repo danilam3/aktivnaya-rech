@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { initialState } from './scheduler';
 import { computeStats, countWords, ratingSum } from './stats';
 import type { Concept, PracticeSession, ReviewAttempt } from './types';
 
@@ -54,6 +55,14 @@ describe('статистика', () => {
     // b: создано 1 ноября, успех 1 декабря (30 дней) и 17 декабря (16 дней).
     expect(s.retained.d30).toBe(2);
     expect(s.retained.d14).toBe(2);
+  });
+
+  it('вероятность вспомнить сейчас — среднее по уже повторявшимся', () => {
+    expect(s.recallNow).toBeNull();
+    const fresh = initialState('b', T);
+    const seen = { ...initialState('a', T), stability: 10, difficulty: 5, last_review_day: '2026-12-09' };
+    const r = computeStats({ attempts, sessions, concepts, states: [seen, fresh], today: T, dayBoundaryHour: 4 });
+    expect(r.recallNow).toBeCloseTo(0.9, 2);
   });
 });
 

@@ -1,7 +1,7 @@
 {
   "name": "aktivnaya-rech",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "scripts": {
     "dev": "vite --port 5173 --strictPort",
@@ -13,7 +13,8 @@
     "dexie": "^4.0.10",
     "dexie-react-hooks": "^1.1.7",
     "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "react-dom": "^18.3.1",
+    "ts-fsrs": "5.4.2"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

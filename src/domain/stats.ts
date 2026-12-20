@@ -1,4 +1,5 @@
 import { addDays, today as dayOf } from './dates';
+import { recallProbability } from './scheduler';
 import type { Concept, LocalDate, PracticeSession, Rating, ReviewAttempt, ReviewState } from './types';
 
 export interface PeriodStats {
@@ -35,6 +36,8 @@ export interface Stats {
   weak: WeakConcept[];
   /** Сколько закреплённых проходили проверку через ≥7/14/30 дней с успехом. */
   retained: { d7: number; d14: number; d30: number };
+  /** Оценка FSRS: средняя вероятность вспомнить сегодня понятия в работе; null — ещё нечего оценивать. */
+  recallNow: number | null;
 }
 
 const median = (xs: number[]) => {
@@ -53,7 +56,7 @@ export function computeStats(input: {
   dayBoundaryHour: number;
   dayCount?: number;
 }): Stats {
-  const { attempts, sessions, concepts, today, dayBoundaryHour } = input;
+  const { attempts, sessions, concepts, states, today, dayBoundaryHour } = input;
   const dayCount = input.dayCount ?? 14;
   const day = (iso: string) => dayOf(new Date(iso), dayBoundaryHour);
 
@@ -127,12 +130,18 @@ export function computeStats(input: {
     lastSeen.set(a.concept_id, a.occurred_at);
   }
 
+  const chances = states
+    .filter((s) => ['learning', 'mastered'].includes(byId.get(s.concept_id)?.status ?? ''))
+    .map((s) => recallProbability(s, today))
+    .filter((p): p is number => p !== null);
+
   return {
     week: period(7),
     month: period(30),
     days,
     weak,
     retained: { d7: retained.d7.size, d14: retained.d14.size, d30: retained.d30.size },
+    recallNow: chances.length ? chances.reduce((a, b) => a + b, 0) / chances.length : null,
   };
 }
 

@@ -1,4 +1,5 @@
 import Dexie, { type Table } from 'dexie';
+import { upgradeSettings, upgradeStates } from './migrate';
 import type { AppSettings, Concept, PracticeSession, ReviewAttempt, ReviewState } from '../domain/types';
 
 export class AppDB extends Dexie {
@@ -20,6 +21,17 @@ export class AppDB extends Dexie {
     this.version(2).stores({
       practiceSessions: 'id, mode, completed_at',
     });
+    // Версия 3: FSRS вместо лестницы интервалов. Индексы те же, меняется содержимое записей.
+    this.version(3)
+      .stores({})
+      .upgrade(async (tx) => {
+        const stored = await tx.table('settings').get('settings');
+        const settings = upgradeSettings(stored ?? {});
+        if (stored) await tx.table('settings').put(settings);
+        const states = await tx.table('reviewStates').toArray();
+        const attempts = await tx.table('attempts').toArray();
+        await tx.table('reviewStates').bulkPut(upgradeStates(states, attempts, settings.day_boundary_hour));
+      });
   }
 }
 

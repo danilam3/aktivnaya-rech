@@ -105,7 +105,7 @@ export function Review() {
   if (!item) return <Summary done={done} day={day} />;
 
   const c = item.concept;
-  const preview = previewIntervals(item.state, day, settings.interval_days);
+  const preview = previewIntervals(item.state, day, settings.target_retention);
   const remaining = queue.filter((q) => !q.retry).length;
 
   return (

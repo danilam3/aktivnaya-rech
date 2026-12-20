@@ -187,6 +187,12 @@ export function Progress() {
           Успешно вспомнили после паузы: от 7 дней — {stats.retained.d7}, от 14 — {stats.retained.d14}, от 30 —{' '}
           {stats.retained.d30} из {total} понятий в работе.
         </p>
+        {stats.recallNow !== null && (
+          <p className="muted small">
+            Если спросить прямо сейчас, вы вспомните примерно {pct(stats.recallNow)} понятий, которые уже повторяли, — это
+            расчёт по вашим прошлым ответам.
+          </p>
+        )}
       </section>
 
       <section className="stack-sm">
