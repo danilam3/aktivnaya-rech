@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getQueue, getSettings, recordReview, type QueueItem } from '../data/repo';
 import { describeDue, pluralDays, today as todayOf } from '../domain/dates';
-import { PROMPT_TEXT, pickPrompt } from '../domain/prompts';
+import { buildQuestion, hasHint, hidesTerm, hintFor, pickPrompt, retryPrompt } from '../domain/prompts';
 import { previewIntervals } from '../domain/scheduler';
 import { RATING_LABELS, type AppSettings, type PromptType, type Rating } from '../domain/types';
 import { navigate } from '../ui/router';
@@ -10,6 +10,8 @@ import { AutoTextarea } from '../ui/AutoTextarea';
 
 interface SessionItem extends QueueItem {
   prompt: PromptType;
+  /** Варианты для «одно из двух» — порядок случайный, но не меняется при перерисовке. */
+  options: string[];
   /** Повтор в конце сессии после «Не вспомнил» — оценка уже сохранена. */
   retry?: boolean;
 }
@@ -27,13 +29,20 @@ export function Review() {
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [revealed, setRevealed] = useState(false);
   const [answer, setAnswer] = useState('');
+  const [hint, setHint] = useState(false);
   const [done, setDone] = useState<Done[]>([]);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     Promise.all([getQueue(), getSettings()]).then(([q, s]) => {
       setSettings(s);
-      setQueue(q.items.map((i) => ({ ...i, prompt: pickPrompt(i.concept, i.attemptCount) })));
+      setQueue(
+        q.items.map((i) => {
+          const options = i.neighbour ? [i.concept.term, i.neighbour.term] : [];
+          if (Math.random() < 0.5) options.reverse();
+          return { ...i, options, prompt: pickPrompt(i.concept, i.neighbour, i.state.stability, i.history) };
+        }),
+      );
     });
   }, []);
 
@@ -56,6 +65,7 @@ export function Review() {
     setQueue((q) => (q ? q.slice(1) : q));
     setRevealed(false);
     setAnswer('');
+    setHint(false);
   }, []);
 
   const rate = useCallback(
@@ -63,13 +73,14 @@ export function Review() {
       if (!item || busy) return;
       setBusy(true);
       try {
-        const r = await recordReview(item.concept.id, rating, item.prompt, answer.trim(), item.retry ? null : responseSec.current);
+        const r = await recordReview(item.concept.id, rating, item.prompt, answer.trim(), responseSec.current, hint);
         setDone((d) => [...d, { term: item.concept.term, rating, due: r.state.due_date }]);
         if (r.mastered) toast(`«${item.concept.term}» закреплено`);
         if (rating === 'again') {
-          setQueue((q) => (q ? [...q.slice(1), { ...item, retry: true, prompt: 'explain' }] : q));
+          setQueue((q) => (q ? [...q.slice(1), { ...item, retry: true, prompt: retryPrompt(item.concept) }] : q));
           setRevealed(false);
           setAnswer('');
+          setHint(false);
         } else {
           next();
         }
@@ -79,13 +90,16 @@ export function Review() {
         setBusy(false);
       }
     },
-    [item, busy, answer, next],
+    [item, busy, answer, hint, next],
   );
 
   // Клавиатура на ноутбуке: пробел — показать, 1–4 — оценка.
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).tagName === 'TEXTAREA') return;
+      const tag = (e.target as HTMLElement).tagName;
+      if (tag === 'TEXTAREA' || tag === 'INPUT') return;
+      // Кнопка в фокусе сама обработает пробел и Enter.
+      if (tag === 'BUTTON' && (e.key === ' ' || e.key === 'Enter')) return;
       if (!revealed && (e.key === ' ' || e.key === 'Enter')) {
         e.preventDefault();
         reveal();
@@ -106,6 +120,8 @@ export function Review() {
 
   const c = item.concept;
   const preview = previewIntervals(item.state, day, settings.target_retention);
+  const question = buildQuestion(item.prompt, c, item.neighbour) ?? buildQuestion('explain', c, null)!;
+  const termHidden = hidesTerm(item.prompt) && !revealed;
   const remaining = queue.filter((q) => !q.retry).length;
 
   return (
@@ -124,19 +140,69 @@ export function Review() {
 
       <section className="card prompt-card">
         <p className="eyebrow">{item.retry ? 'Ещё раз' : 'Вспомни без подсказки'}</p>
-        <h1 className="term">{c.term}</h1>
-        <p className="prompt-text">{PROMPT_TEXT[item.prompt](c.term)}</p>
+        {!termHidden && <h1 className="term">{c.term}</h1>}
+        {question.quote && <blockquote className="prompt-quote">{question.quote}</blockquote>}
+        <p className="prompt-text">{question.text}</p>
+        {revealed && item.prompt === 'choose' && answer && (
+          <p className={answer === c.term ? 'rating-good' : 'rating-again'}>
+            {answer === c.term ? 'Верно.' : `Вы выбрали «${answer}».`}
+          </p>
+        )}
         {!revealed && (
           <>
-            <AutoTextarea
-              rows={3}
-              value={answer}
-              onChange={(e) => setAnswer(e.target.value)}
-              placeholder="Можно ответить вслух или мысленно. Записать — по желанию."
-              aria-label="Ваш ответ"
-            />
-            <button className="btn btn-primary btn-lg" onClick={reveal}>
-              Показать материалы для сверки
+            {item.prompt === 'choose' ? (
+              <div className="choice">
+                {item.options.map((o) => (
+                  <button
+                    key={o}
+                    className="btn"
+                    onClick={() => {
+                      setAnswer(o);
+                      reveal();
+                    }}
+                  >
+                    {o}
+                  </button>
+                ))}
+              </div>
+            ) : hidesTerm(item.prompt) ? (
+              <input
+                key={`${c.id}-${item.prompt}`}
+                value={answer}
+                onChange={(e) => setAnswer(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) reveal();
+                }}
+                placeholder="Вслух, мысленно или письменно"
+                aria-label="Ваш ответ"
+                autoComplete="off"
+                autoCapitalize="none"
+              />
+            ) : (
+              <AutoTextarea
+                rows={3}
+                value={answer}
+                onChange={(e) => setAnswer(e.target.value)}
+                placeholder={
+                  item.prompt === 'sentence' && !item.retry
+                    ? 'Записанное предложение сохранится в карточке.'
+                    : 'Можно ответить вслух или мысленно. Записать — по желанию.'
+                }
+                aria-label="Ваш ответ"
+              />
+            )}
+            {hasHint(item.prompt) &&
+              (hint ? (
+                <p className="muted">
+                  Первая буква: <strong>{hintFor(c)}</strong>
+                </p>
+              ) : (
+                <button className="btn btn-sm hint-btn" onClick={() => setHint(true)}>
+                  Подсказать первую букву
+                </button>
+              ))}
+            <button className={`btn btn-lg ${item.prompt === 'choose' ? '' : 'btn-primary'}`} onClick={reveal}>
+              {item.prompt === 'choose' ? 'Не знаю' : termHidden ? 'Показать ответ' : 'Показать материалы для сверки'}
             </button>
             <p className="muted small hide-mobile">Пробел — показать, затем 1–4 — оценка</p>
           </>
@@ -146,14 +212,16 @@ export function Review() {
       {revealed && (
         <>
           <section className="card answer stack-sm">
-            {answer.trim() && <Block title="Ваш ответ сейчас" text={answer} />}
+            {answer.trim() && item.prompt !== 'choose' && <Block title="Ваш ответ сейчас" text={answer} />}
             <Block title="Своими словами" text={c.own_explanation} />
+            <Block title="Фраза из источника" text={c.source_sentence} />
             <Block title="Пример" text={c.example} />
             <Block
               title="Отличие от похожего"
               text={[c.contrast_concept && `${c.contrast_concept}.`, c.contrast_note].filter(Boolean).join(' ')}
             />
             <Block title="Употребление" text={c.usage_patterns} />
+            <Block title="Мои предложения" text={c.personal_examples.slice(-3).map((e) => e.text).join('\n')} />
             <Block title="Контекст" text={c.context_note} />
             {(c.source_definition || c.source_reference) && (
               <details>

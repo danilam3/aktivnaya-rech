@@ -3,17 +3,24 @@ import { useEffect, useState } from 'react';
 import { db } from '../data/db';
 import { activateConcept, deleteConcept, emptyConcept, getSettings, restoreConcept, saveConcept, setStatus } from '../data/repo';
 import { describeDue, today as todayOf } from '../domain/dates';
+import { maskTerms } from '../domain/mask';
 import { normalizeTerm } from '../domain/parseImport';
-import { RATING_LABELS, type Concept } from '../domain/types';
+import { PROMPT_LABELS, findNeighbour } from '../domain/prompts';
+import { KIND_LABELS, RATING_LABELS, type Concept, type ConceptKind } from '../domain/types';
 import { StatusBadge } from '../ui/common';
 import { navigate } from '../ui/router';
 import { errorText, toast } from '../ui/toast';
 import { AutoTextarea } from '../ui/AutoTextarea';
 import { DictionaryPanel } from '../ui/DictionaryPanel';
 
-const PROMPT_LABELS = { explain: 'объяснение', example: 'пример', contrast: 'отличие', use: 'употребление' } as const;
+const KIND_HINTS: Record<ConceptKind, string> = {
+  word: 'Упражнения: вспомнить слово по смыслу, вставить во фразу, составить своё предложение.',
+  concept: 'Упражнения: объяснить, узнать по примеру, отличить от похожего.',
+};
 
-type TextField = Exclude<keyof Concept, 'tags' | 'status' | 'id' | 'created_at' | 'updated_at' | 'archived_at'>;
+type TextField = {
+  [K in keyof Concept]: string extends Concept[K] ? (Concept[K] extends string ? K : never) : never;
+}[keyof Concept];
 
 export function ConceptEditor({ id }: { id: string }) {
   const isNew = id === 'new';
@@ -49,6 +56,8 @@ export function ConceptEditor({ id }: { id: string }) {
     };
   }, [id]);
 
+  const others = useLiveQuery(() => db.concepts.filter((c) => c.id !== draft?.id).toArray(), [draft?.id]) ?? [];
+
   if (missing) {
     return (
       <div className="stack">
@@ -63,6 +72,15 @@ export function ConceptEditor({ id }: { id: string }) {
     setDraft({ ...draft, [field]: e.target.value });
     setDirty(true);
   };
+  const patch = (p: Partial<Concept>) => {
+    setDraft({ ...draft, ...p });
+    setDirty(true);
+  };
+  const isWord = draft.kind === 'word';
+  const neighbour = findNeighbour(draft, others);
+  const sentenceMissesTerm =
+    !!draft.term.trim() && !!draft.source_sentence.trim() && maskTerms(draft.source_sentence, [draft.term]).hits === 0;
+
   const current = (): Concept => ({
     ...draft,
     tags: tagsText.split(',').map((t) => t.trim()).filter(Boolean),
@@ -120,7 +138,7 @@ export function ConceptEditor({ id }: { id: string }) {
           <button className="link-back" onClick={() => history.length > 1 ? history.back() : navigate('/concepts')}>
             ← Назад
           </button>
-          <h1>{isNew ? 'Новое понятие' : draft.term || 'Без названия'}</h1>
+          <h1>{isNew ? (isWord ? 'Новое слово' : 'Новое понятие') : draft.term || 'Без названия'}</h1>
           {!isNew && (
             <p className="muted">
               <StatusBadge status={draft.status} />
@@ -134,7 +152,30 @@ export function ConceptEditor({ id }: { id: string }) {
 
       <section className="card stack-sm">
         <h2>Что встретилось</h2>
-        <Field label="Термин *" value={draft.term} onChange={set('term')} single autoFocus={isNew} />
+        <div className="segmented segmented-wide" role="radiogroup" aria-label="Тип карточки">
+          {(['word', 'concept'] as const).map((k) => (
+            <button
+              key={k}
+              type="button"
+              role="radio"
+              aria-checked={draft.kind === k}
+              className={draft.kind === k ? 'on' : ''}
+              onClick={() => draft.kind !== k && patch({ kind: k })}
+            >
+              {KIND_LABELS[k]}
+            </button>
+          ))}
+        </div>
+        <p className="muted small">{KIND_HINTS[draft.kind]}</p>
+        <Field label={isWord ? 'Слово *' : 'Термин *'} value={draft.term} onChange={set('term')} single autoFocus={isNew} />
+        {isWord && (
+          <>
+            <Field label="Фраза, в которой встретилось слово" value={draft.source_sentence} onChange={set('source_sentence')} />
+            {sentenceMissesTerm && (
+              <p className="warn small">В этой фразе не видно слова «{draft.term.trim()}» — упражнения с пропуском не будет.</p>
+            )}
+          </>
+        )}
         <Field label="Контекст — где встретилось и в каком смысле" value={draft.context_note} onChange={set('context_note')} />
       </section>
 
@@ -169,10 +210,51 @@ export function ConceptEditor({ id }: { id: string }) {
         )}
         <Field label="Свой пример" value={draft.example} onChange={set('example')} />
         <div className="grid-2">
-          <Field label="Похожее понятие" value={draft.contrast_concept} onChange={set('contrast_concept')} single />
+          <div className="stack-sm">
+            <label className="field">
+              <span className="label">{isWord ? 'Похожее слово' : 'Похожее понятие'}</span>
+              <input
+                list="other-terms"
+                value={draft.contrast_concept}
+                onChange={(e) => {
+                  const contrast_concept = e.target.value;
+                  const found = findNeighbour({ ...draft, contrast_concept, contrast_concept_id: null }, others);
+                  patch({ contrast_concept, contrast_concept_id: found?.id ?? null });
+                }}
+              />
+              <datalist id="other-terms">
+                {others.map((o) => (
+                  <option key={o.id} value={o.term} />
+                ))}
+              </datalist>
+            </label>
+            {neighbour && (
+              <p className="muted small">Связано с карточкой «{neighbour.term}». Когда обе будут в повторении, появится вопрос «одно из двух».</p>
+            )}
+          </div>
           <Field label="Чем отличается" value={draft.contrast_note} onChange={set('contrast_note')} />
         </div>
         <Field label="Как употреблять — 1–3 фразы или сочетания" value={draft.usage_patterns} onChange={set('usage_patterns')} rows={3} />
+        {draft.personal_examples.length > 0 && (
+          <div className="field">
+            <span className="label">Мои предложения из упражнений</span>
+            <ul className="history">
+              {draft.personal_examples.map((e, i) => (
+                <li key={e.created_at}>
+                  <span>{e.text}</span>
+                  <button
+                    type="button"
+                    className="link-plain"
+                    aria-label={`Убрать предложение: ${e.text}`}
+                    onClick={() => patch({ personal_examples: draft.personal_examples.filter((_, j) => j !== i) })}
+                  >
+                    Убрать
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         <label className="field">
           <span className="label">Теги через запятую</span>
           <input value={tagsText} onChange={(e) => { setTagsText(e.target.value); setDirty(true); }} placeholder="психология, работа" />
@@ -226,7 +308,7 @@ export function ConceptEditor({ id }: { id: string }) {
                   <li key={a.id}>
                     <span>{new Date(a.occurred_at).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })}</span>
                     <span className={`rating rating-${a.rating}`}>{RATING_LABELS[a.rating]}</span>
-                    <span className="muted">{PROMPT_LABELS[a.prompt_type]}</span>
+                    <span className="muted">{PROMPT_LABELS[a.prompt_type]}{a.used_hint ? ', с подсказкой' : ''}</span>
                   </li>
                 ))}
               </ul>

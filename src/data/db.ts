@@ -1,5 +1,5 @@
 import Dexie, { type Table } from 'dexie';
-import { upgradeSettings, upgradeStates } from './migrate';
+import { upgradeConcept, upgradeSettings, upgradeStates } from './migrate';
 import type { AppSettings, Concept, PracticeSession, ReviewAttempt, ReviewState } from '../domain/types';
 
 export class AppDB extends Dexie {
@@ -31,6 +31,15 @@ export class AppDB extends Dexie {
         const states = await tx.table('reviewStates').toArray();
         const attempts = await tx.table('attempts').toArray();
         await tx.table('reviewStates').bulkPut(upgradeStates(states, attempts, settings.day_boundary_hour));
+      });
+    // Версия 4: типы карточек и поля для новых упражнений.
+    this.version(4)
+      .stores({})
+      .upgrade(async (tx) => {
+        const stored = await tx.table('settings').get('settings');
+        if (stored) await tx.table('settings').put(upgradeSettings(stored));
+        const concepts = await tx.table('concepts').toArray();
+        await tx.table('concepts').bulkPut(concepts.map(upgradeConcept));
       });
   }
 }

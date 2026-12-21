@@ -1,5 +1,5 @@
 import { db } from './db';
-import { upgradeSettings, upgradeStates } from './migrate';
+import { upgradeConcept, upgradeSettings, upgradeStates } from './migrate';
 import {
   DEFAULT_SETTINGS,
   type AppSettings,
@@ -10,7 +10,7 @@ import {
 } from '../domain/types';
 
 export const BACKUP_APP_ID = 'aktivnaya-rech';
-export const BACKUP_VERSION = 3;
+export const BACKUP_VERSION = 4;
 
 export interface Backup {
   app: typeof BACKUP_APP_ID;
@@ -63,7 +63,7 @@ export async function importReplace(b: Backup): Promise<void> {
       : b.review_states;
   await db.transaction('rw', [db.concepts, db.reviewStates, db.attempts, db.practiceSessions, db.settings], async () => {
     await Promise.all([db.concepts.clear(), db.reviewStates.clear(), db.attempts.clear(), db.practiceSessions.clear()]);
-    await db.concepts.bulkPut(b.concepts);
+    await db.concepts.bulkPut(b.concepts.map(upgradeConcept));
     await db.reviewStates.bulkPut(states);
     await db.attempts.bulkPut(b.attempts);
     await db.practiceSessions.bulkPut(b.practice_sessions ?? []);

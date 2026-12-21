@@ -1,7 +1,7 @@
 import type { Concept, ReviewState } from './types';
 
 interface Item {
-  concept: Pick<Concept, 'id' | 'term' | 'tags' | 'contrast_concept'>;
+  concept: Pick<Concept, 'id' | 'term' | 'tags' | 'contrast_concept' | 'contrast_concept_id'>;
   state: Pick<ReviewState, 'due_date'>;
 }
 
@@ -24,7 +24,9 @@ export function interleave<T extends Item>(items: T[], random: () => number): T[
     contrasts: new Set(item.concept.contrast_concept.split(/[,;/]/).map(norm).filter(Boolean)),
   }));
   type Info = (typeof info)[number];
-  const contrast = (a: Info, b: Info) => a.contrasts.has(b.term) || b.contrasts.has(a.term);
+  const refersTo = (a: Info, b: Info) =>
+    a.contrasts.has(b.term) || a.item.concept.contrast_concept_id === b.item.concept.id;
+  const contrast = (a: Info, b: Info) => refersTo(a, b) || refersTo(b, a);
   const sameTag = (a: Info, b: Info) => [...a.tags].some((t) => b.tags.has(t));
 
   const groups = new Map<string, Info[]>();

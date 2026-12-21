@@ -6,7 +6,7 @@ import type { Concept, PracticeSession, ReviewAttempt } from './types';
 const T = '2026-12-19';
 const at = (d: string, h = 12) => new Date(`${d}T${String(h).padStart(2, '0')}:00:00`).toISOString();
 const concept = (id: string, created = '2026-11-01'): Concept => ({
-  id, term: id, context_note: '', source_definition: '', source_reference: '', own_explanation: 'x', example: '',
+  id, kind: 'concept', source_sentence: '', contrast_concept_id: null, personal_examples: [], term: id, context_note: '', source_definition: '', source_reference: '', own_explanation: 'x', example: '',
   contrast_concept: '', contrast_note: '', usage_patterns: '', tags: [], status: 'learning',
   created_at: at(created), updated_at: at(created), archived_at: null,
 });

@@ -71,6 +71,35 @@ describe('репозиторий', () => {
   });
 });
 
+describe('упражнения', () => {
+  it('своё предложение сохраняется в карточке, забытое — нет', async () => {
+    const id = await makeDueConcept();
+    await recordReview(id, 'again', 'sentence', 'неудачное');
+    await recordReview(id, 'good', 'explain', 'объяснение');
+    await recordReview(id, 'good', 'sentence', '  У меня апофения.  ', 12, false);
+    await recordReview(id, 'good', 'sentence', '');
+    expect((await db.concepts.get(id))!.personal_examples.map((e) => e.text)).toEqual(['У меня апофения.']);
+  });
+
+  it('подсказка записывается в историю, прошлые упражнения попадают в очередь', async () => {
+    const id = await makeDueConcept();
+    await recordReview(id, 'good', 'recall', '', 3, true);
+    expect((await db.attempts.toArray())[0].used_hint).toBe(true);
+    await db.reviewStates.update(id, { due_date: today() });
+    expect((await getQueue()).items[0].history).toEqual(['recall']);
+  });
+
+  it('сосед попадает в очередь, только если он тоже в работе', async () => {
+    const id = await makeDueConcept();
+    await addDrafts([{ term: 'парейдолия', context: '' }]);
+    const other = (await db.concepts.toArray()).find((c) => c.id !== id)!;
+    await db.concepts.update(id, { contrast_concept: 'Парейдолия' });
+    expect((await getQueue()).items[0].neighbour).toBeNull();
+    await activateConcept({ ...other, own_explanation: 'видеть лица' });
+    expect((await getQueue()).items.find((i) => i.concept.id === id)!.neighbour!.id).toBe(other.id);
+  });
+});
+
 describe('практика', () => {
   it('слабое понятие из практики переносится на завтра', async () => {
     const { savePracticeSession } = await import('./repo');
@@ -113,6 +142,46 @@ describe('переход со схемы 2 на 3', () => {
     day_boundary_hour: 5, last_export_at: null, schema_version: 2,
   };
 
+  const oldConcept = {
+    id: 'a', term: 'апофения', context_note: 'подкаст', source_definition: 'd', source_reference: 'r', own_explanation: 'e', example: 'p',
+    contrast_concept: 'парейдолия', contrast_note: 'n', usage_patterns: 'u', tags: ['т'], status: 'learning', created_at: at(9),
+    updated_at: at(8), archived_at: null,
+  };
+  const newFields = { kind: 'concept', source_sentence: '', contrast_concept_id: null, personal_examples: [] };
+
+  it('база версии 3 открывается: карточки стали понятиями, остальное не изменилось', async () => {
+    const name = 'migration-test-3';
+    const old = new Dexie(name);
+    old.version(3).stores({
+      concepts: 'id, status, updated_at, created_at', reviewStates: 'concept_id, due_date',
+      attempts: 'id, concept_id, occurred_at', settings: 'id', practiceSessions: 'id, mode, completed_at',
+    });
+    const state = {
+      concept_id: 'a', stability: 12.5, difficulty: 4, last_review_day: ago(1), due_date: addDays(today(), 9),
+      last_reviewed_at: at(1), last_rating: 'good', successful_reviews: 3, lapse_count: 1,
+    };
+    await old.table('concepts').add(oldConcept);
+    await old.table('reviewStates').add(state);
+    await old.table('settings').add({ ...oldSettings, interval_days: undefined, target_retention: 0.85, schema_version: 3 });
+    old.close();
+
+    const fresh = new AppDB(name);
+    expect(await fresh.concepts.get('a')).toEqual({ ...oldConcept, ...newFields });
+    expect(await fresh.reviewStates.get('a')).toEqual(state);
+    expect(await fresh.settings.get('settings')).toMatchObject({ target_retention: 0.85, daily_new_limit: 7, schema_version: 4 });
+    await fresh.delete();
+  });
+
+  it('копия без типов карточек импортируется, новая сохраняет тип', async () => {
+    await makeDueConcept();
+    const b = JSON.parse(JSON.stringify(await exportAll()));
+    await importReplace({ ...b, schema_version: 3, concepts: [oldConcept] });
+    expect(await db.concepts.get('a')).toEqual({ ...oldConcept, ...newFields });
+    const word = { ...oldConcept, ...newFields, kind: 'word', personal_examples: [{ text: 'моё', created_at: at(1) }] };
+    await importReplace({ ...b, concepts: [word] });
+    expect(await db.concepts.get('a')).toEqual(word);
+  });
+
   it('база старой версии открывается, данные на месте', async () => {
     const name = 'migration-test';
     const old = new Dexie(name);
@@ -124,6 +193,7 @@ describe('переход со схемы 2 на 3', () => {
     await old.table('reviewStates').bulkAdd([oldState('a', true), oldState('b', false)]);
     await old.table('attempts').bulkAdd([oldAttempt('1', 4), oldAttempt('2', 1)]);
     await old.table('settings').add(oldSettings);
+    await old.table('concepts').add(oldConcept);
     old.close();
 
     const fresh = new AppDB(name);
@@ -133,8 +203,9 @@ describe('переход со схемы 2 на 3', () => {
     expect(a).not.toHaveProperty('stage_index');
     expect((await fresh.reviewStates.get('b'))!.stability).toBeNull();
     expect((await fresh.attempts.get('1'))!.response_note).toBe('мой ответ');
+    expect(await fresh.concepts.get('a')).toEqual({ ...oldConcept, ...newFields });
     const s = (await fresh.settings.get('settings'))!;
-    expect(s).toMatchObject({ target_retention: 0.9, daily_new_limit: 7, daily_review_limit: 20, day_boundary_hour: 5, schema_version: 3 });
+    expect(s).toMatchObject({ target_retention: 0.9, daily_new_limit: 7, daily_review_limit: 20, day_boundary_hour: 5, schema_version: 4 });
     expect(s).not.toHaveProperty('interval_days');
     await fresh.delete();
   });
@@ -156,7 +227,7 @@ describe('переход со схемы 2 на 3', () => {
     await recordReview(id, 'hard', 'explain');
     const before = await db.reviewStates.get(id);
     const b = JSON.parse(JSON.stringify(await exportAll()));
-    expect(b.schema_version).toBe(3);
+    expect(b.schema_version).toBe(4);
     await importReplace(b);
     expect(await db.reviewStates.get(id)).toEqual(before);
   });

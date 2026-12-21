@@ -3,7 +3,7 @@ import { interleave } from './interleave';
 
 const D = '2026-12-19';
 const item = (id: string, o: { tags?: string[]; contrast?: string; due?: string } = {}) => ({
-  concept: { id, term: id, tags: o.tags ?? [], contrast_concept: o.contrast ?? '' },
+  concept: { id, term: id, tags: o.tags ?? [], contrast_concept: o.contrast ?? '', contrast_concept_id: null as string | null },
   state: { due_date: o.due ?? D },
 });
 /** Повторяемая псевдослучайность, чтобы тест не зависел от везения. */
@@ -39,6 +39,15 @@ describe('перемешивание очереди', () => {
     for (const s of seeds) {
       const r = interleave(q, seeded(s));
       r.slice(1).forEach((x, i) => expect(x.concept.tags[0]).not.toBe(r[i].concept.tags[0]));
+    }
+  });
+
+  it('соседи по ссылке разнесены, даже если карточку переименовали', () => {
+    const linked = item('а');
+    const q = [{ ...linked, concept: { ...linked.concept, contrast_concept_id: 'б' } }, ...['б', '1', '2', '3', '4'].map((id) => item(id))];
+    for (const s of seeds) {
+      const r = ids(interleave(q as ReturnType<typeof item>[], seeded(s)));
+      expect(Math.abs(r.indexOf('а') - r.indexOf('б'))).toBeGreaterThan(3);
     }
   });
 

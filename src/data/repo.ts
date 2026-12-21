@@ -2,6 +2,7 @@ import { db } from './db';
 import { initialState, schedule } from '../domain/scheduler';
 import { addDays, today as todayOf } from '../domain/dates';
 import { interleave } from '../domain/interleave';
+import { findNeighbour } from '../domain/prompts';
 import type { ParsedLine } from '../domain/parseImport';
 import {
   DEFAULT_SETTINGS,
@@ -36,15 +37,19 @@ export function emptyConcept(term = '', context = ''): Concept {
   const ts = nowIso();
   return {
     id: uuid(),
+    kind: 'concept',
     term,
     context_note: context,
+    source_sentence: '',
     source_definition: '',
     source_reference: '',
     own_explanation: '',
     example: '',
     contrast_concept: '',
+    contrast_concept_id: null,
     contrast_note: '',
     usage_patterns: '',
+    personal_examples: [],
     tags: [],
     status: 'draft',
     created_at: ts,
@@ -130,6 +135,7 @@ export async function recordReview(
   promptType: PromptType,
   responseNote = '',
   responseSeconds: number | null = null,
+  usedHint = false,
 ): Promise<{ state: ReviewState; mastered: boolean; intervalDays: number }> {
   const s = await getSettings();
   const day = todayOf(new Date(), s.day_boundary_hour);
@@ -149,11 +155,19 @@ export async function recordReview(
       response_note: responseNote,
       next_due_date: result.state.due_date,
       response_seconds: responseSeconds,
+      used_hint: usedHint,
     });
     let status: ConceptStatus = concept.status;
     if (result.mastered) status = 'mastered';
     else if (rating === 'again' && status === 'mastered') status = 'learning';
-    if (status !== concept.status) await db.concepts.put({ ...concept, status, updated_at: ts });
+    // Своё предложение остаётся в карточке; забытое слово в нём могло быть употреблено неверно.
+    const sentence = promptType === 'sentence' && rating !== 'again' ? responseNote.trim() : '';
+    if (status !== concept.status || sentence) {
+      const personal_examples = sentence
+        ? [...concept.personal_examples, { text: sentence, created_at: ts }]
+        : concept.personal_examples;
+      await db.concepts.put({ ...concept, status, personal_examples, updated_at: ts });
+    }
     return result;
   });
 }
@@ -161,7 +175,10 @@ export async function recordReview(
 export interface QueueItem {
   concept: Concept;
   state: ReviewState;
-  attemptCount: number;
+  /** Прошлые упражнения карточки, от старых к новым. */
+  history: PromptType[];
+  /** Карточка похожего понятия, если она тоже в работе. */
+  neighbour: Concept | null;
 }
 
 /**
@@ -174,6 +191,7 @@ export async function getQueue(): Promise<{ items: QueueItem[]; totalDue: number
   const due = await db.reviewStates.where('due_date').belowOrEqual(day).sortBy('due_date');
   const doneToday = await countDoneToday(s);
 
+  const active = await activeConcepts();
   const items: QueueItem[] = [];
   let newCount = 0;
   let totalDue = 0;
@@ -185,8 +203,8 @@ export async function getQueue(): Promise<{ items: QueueItem[]; totalDue: number
     if (isNew && newCount >= s.daily_new_limit) continue;
     if (items.length + doneToday >= s.daily_review_limit) continue;
     if (isNew) newCount++;
-    const attemptCount = await db.attempts.where('concept_id').equals(concept.id).count();
-    items.push({ concept, state, attemptCount });
+    const attempts = await db.attempts.where('concept_id').equals(concept.id).sortBy('occurred_at');
+    items.push({ concept, state, history: attempts.map((a) => a.prompt_type), neighbour: findNeighbour(concept, active) });
   }
   return { items: interleave(items, Math.random), totalDue, doneToday };
 }

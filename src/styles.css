@@ -474,3 +474,9 @@ textarea.auto-grow { resize: none; overflow: hidden; }
 .dict-homonym { font-style: normal; font-weight: 700; }
 .dict-example { font-style: italic; color: var(--muted); font-size: 0.92rem; border-left: 2px solid var(--line); padding-left: 10px; }
 .chips-wrap { flex-wrap: wrap; overflow: visible; }
+
+/* ---------- Упражнения со скрытым ответом ---------- */
+.prompt-quote { margin: 0; padding-left: 14px; border-left: 3px solid var(--accent); font: 1.2rem/1.5 var(--serif); white-space: pre-wrap; overflow-wrap: anywhere; }
+.choice { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.choice .btn { min-height: 56px; overflow-wrap: anywhere; min-width: 0; }
+.hint-btn { align-self: flex-start; }
