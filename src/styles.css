@@ -480,3 +480,25 @@ textarea.auto-grow { resize: none; overflow: hidden; }
 .choice { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .choice .btn { min-height: 56px; overflow-wrap: anywhere; min-width: 0; }
 .hint-btn { align-self: flex-start; }
+
+/* ---------- Новая версия ---------- */
+.update-banner {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(76px + env(safe-area-inset-bottom));
+  z-index: 40;
+  width: min(440px, calc(100vw - 32px));
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 10px 10px 16px;
+  border: 1px solid var(--accent);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+  font-weight: 500;
+}
+.update-banner > span { flex: 1; }
+.update-later { padding-left: 8px; padding-right: 8px; }
+@media (min-width: 900px) { .update-banner { left: auto; right: 24px; transform: none; bottom: 24px; } }

@@ -12,6 +12,7 @@ import { Settings } from './screens/Settings';
 import { Today } from './screens/Today';
 import { navigate, useRoute } from './ui/router';
 import { ToastHost } from './ui/toast';
+import { UpdateBanner } from './ui/UpdateBanner';
 
 const NAV: { path: string; label: string; icon: string; match: (p: string) => boolean; desktopOnly?: boolean }[] = [
   { path: '/', label: 'Сегодня', icon: 'M5 6h14v14H5zM5 10h14M9 3v4M15 3v4', match: (p: string) => p === '/' },
@@ -71,6 +72,8 @@ export function App() {
         </nav>
       )}
       <main className="main">{screen}</main>
+      {/* Во время повторения плашка закрыла бы кнопки оценок — покажется после сессии. */}
+      <UpdateBanner hidden={focusMode} />
       <ToastHost />
     </div>
   );
